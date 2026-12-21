@@ -1,0 +1,8 @@
+abstract class InsertRatingForCurrentUserState{}
+class InsertRatingForCurrentUserInitial extends InsertRatingForCurrentUserState{}
+class InsertRatingForCurrentUserLoading extends InsertRatingForCurrentUserState{}
+class InsertRatingForCurrentUserSuccess extends InsertRatingForCurrentUserState{}
+class InsertRatingForCurrentUserFailure extends InsertRatingForCurrentUserState{
+  final String errMessage;
+  InsertRatingForCurrentUserFailure({required this.errMessage});
+}

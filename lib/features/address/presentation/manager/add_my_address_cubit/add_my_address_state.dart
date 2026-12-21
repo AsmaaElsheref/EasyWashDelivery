@@ -1,0 +1,8 @@
+abstract class InsertAddressForCurrentUserState{}
+class InsertAddressForCurrentUserInitial extends InsertAddressForCurrentUserState{}
+class InsertAddressForCurrentUserLoading extends InsertAddressForCurrentUserState{}
+class InsertAddressForCurrentUserSuccess extends InsertAddressForCurrentUserState{}
+class InsertAddressForCurrentUserFailure extends InsertAddressForCurrentUserState{
+  final String errMessage;
+  InsertAddressForCurrentUserFailure({required this.errMessage});
+}

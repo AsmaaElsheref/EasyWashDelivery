@@ -1,0 +1,8 @@
+abstract class DeliveredDeliveryProcessToClientByIdState{}
+class DeliveredDeliveryProcessToClientByIdInitial extends DeliveredDeliveryProcessToClientByIdState{}
+class DeliveredDeliveryProcessToClientByIdLoading extends DeliveredDeliveryProcessToClientByIdState{}
+class DeliveredDeliveryProcessToClientByIdSuccess extends DeliveredDeliveryProcessToClientByIdState{}
+class DeliveredDeliveryProcessToClientByIdFailure extends DeliveredDeliveryProcessToClientByIdState{
+  final String errMessage;
+  DeliveredDeliveryProcessToClientByIdFailure({required this.errMessage});
+}

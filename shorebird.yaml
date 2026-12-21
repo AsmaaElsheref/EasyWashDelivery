@@ -1,0 +1,4 @@
+# Easy Wash Delivery is registered for the production flavor only.
+app_id: 4f96fd2f-b07d-493a-8f0a-1f794dcf5b99
+flavors:
+  production: 4f96fd2f-b07d-493a-8f0a-1f794dcf5b99

@@ -1,0 +1,8 @@
+abstract class PickedDeliveryProcessFromClientByIdState{}
+class PickedDeliveryProcessFromClientByIdInitial extends PickedDeliveryProcessFromClientByIdState{}
+class PickedDeliveryProcessFromClientByIdLoading extends PickedDeliveryProcessFromClientByIdState{}
+class PickedDeliveryProcessFromClientByIdSuccess extends PickedDeliveryProcessFromClientByIdState{}
+class PickedDeliveryProcessFromClientByIdFailure extends PickedDeliveryProcessFromClientByIdState{
+  final String errMessage;
+  PickedDeliveryProcessFromClientByIdFailure({required this.errMessage});
+}

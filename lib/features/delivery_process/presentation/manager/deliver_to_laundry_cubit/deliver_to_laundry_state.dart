@@ -1,0 +1,8 @@
+abstract class DeliveredDeliveryProcessToLaundryByIdState{}
+class DeliveredDeliveryProcessToLaundryByIdInitial extends DeliveredDeliveryProcessToLaundryByIdState{}
+class DeliveredDeliveryProcessToLaundryByIdLoading extends DeliveredDeliveryProcessToLaundryByIdState{}
+class DeliveredDeliveryProcessToLaundryByIdSuccess extends DeliveredDeliveryProcessToLaundryByIdState{}
+class DeliveredDeliveryProcessToLaundryByIdFailure extends DeliveredDeliveryProcessToLaundryByIdState{
+  final String errMessage;
+  DeliveredDeliveryProcessToLaundryByIdFailure({required this.errMessage});
+}

@@ -1,0 +1,8 @@
+abstract class InsertOrderForCurrentUserState{}
+class InsertOrderForCurrentUserInitial extends InsertOrderForCurrentUserState{}
+class InsertOrderForCurrentUserLoading extends InsertOrderForCurrentUserState{}
+class InsertOrderForCurrentUserSuccess extends InsertOrderForCurrentUserState{}
+class InsertOrderForCurrentUserFailure extends InsertOrderForCurrentUserState{
+  final String errMessage;
+  InsertOrderForCurrentUserFailure({required this.errMessage});
+}

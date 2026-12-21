@@ -1,0 +1,8 @@
+abstract class PickupDeliveryProcessFromLaundryByIdState{}
+class PickupDeliveryProcessFromLaundryByIdInitial extends PickupDeliveryProcessFromLaundryByIdState{}
+class PickupDeliveryProcessFromLaundryByIdLoading extends PickupDeliveryProcessFromLaundryByIdState{}
+class PickupDeliveryProcessFromLaundryByIdSuccess extends PickupDeliveryProcessFromLaundryByIdState{}
+class PickupDeliveryProcessFromLaundryByIdFailure extends PickupDeliveryProcessFromLaundryByIdState{
+  final String errMessage;
+  PickupDeliveryProcessFromLaundryByIdFailure({required this.errMessage});
+}

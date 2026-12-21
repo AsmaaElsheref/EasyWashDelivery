@@ -1,0 +1,8 @@
+abstract class InsertOrderWithItemsForCurrentUserState{}
+class InsertOrderWithItemsForCurrentUserInitial extends InsertOrderWithItemsForCurrentUserState{}
+class InsertOrderWithItemsForCurrentUserLoading extends InsertOrderWithItemsForCurrentUserState{}
+class InsertOrderWithItemsForCurrentUserSuccess extends InsertOrderWithItemsForCurrentUserState{}
+class InsertOrderWithItemsForCurrentUserFailure extends InsertOrderWithItemsForCurrentUserState{
+  final String errMessage;
+  InsertOrderWithItemsForCurrentUserFailure({required this.errMessage});
+}

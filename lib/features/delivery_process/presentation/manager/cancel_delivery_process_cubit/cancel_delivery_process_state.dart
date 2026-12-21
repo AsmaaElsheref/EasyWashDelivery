@@ -1,0 +1,8 @@
+abstract class CancelDeliveryProcessByIdState{}
+class CancelDeliveryProcessByIdInitial extends CancelDeliveryProcessByIdState{}
+class CancelDeliveryProcessByIdLoading extends CancelDeliveryProcessByIdState{}
+class CancelDeliveryProcessByIdSuccess extends CancelDeliveryProcessByIdState{}
+class CancelDeliveryProcessByIdFailure extends CancelDeliveryProcessByIdState{
+  final String errMessage;
+  CancelDeliveryProcessByIdFailure({required this.errMessage});
+}

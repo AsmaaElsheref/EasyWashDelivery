@@ -1,0 +1,8 @@
+abstract class DeleteDeliveryProcessByIdState{}
+class DeleteDeliveryProcessByIdInitial extends DeleteDeliveryProcessByIdState{}
+class DeleteDeliveryProcessByIdLoading extends DeleteDeliveryProcessByIdState{}
+class DeleteDeliveryProcessByIdSuccess extends DeleteDeliveryProcessByIdState{}
+class DeleteDeliveryProcessByIdFailure extends DeleteDeliveryProcessByIdState{
+  final String errMessage;
+  DeleteDeliveryProcessByIdFailure({required this.errMessage});
+}

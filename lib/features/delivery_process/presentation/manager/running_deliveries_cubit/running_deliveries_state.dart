@@ -1,0 +1,14 @@
+
+import 'package:app/features/delivery_process/data/models/delivery_process_model.dart';
+
+abstract class GetAllRunningDeliveryForDeliveryProcessForCurrentUserState {}
+class GetAllRunningDeliveryForDeliveryProcessForCurrentUserInitial extends GetAllRunningDeliveryForDeliveryProcessForCurrentUserState {}
+class GetAllRunningDeliveryForDeliveryProcessForCurrentUserLoading extends GetAllRunningDeliveryForDeliveryProcessForCurrentUserState {}
+class GetAllRunningDeliveryForDeliveryProcessForCurrentUserSuccess extends GetAllRunningDeliveryForDeliveryProcessForCurrentUserState {
+  List<DeliveryProcessModel>runningDeliveryForDeliveryProcessList;
+  GetAllRunningDeliveryForDeliveryProcessForCurrentUserSuccess({required this.runningDeliveryForDeliveryProcessList});
+}
+class GetAllRunningDeliveryForDeliveryProcessForCurrentUserFailure extends GetAllRunningDeliveryForDeliveryProcessForCurrentUserState {
+  final String errMessage;
+  GetAllRunningDeliveryForDeliveryProcessForCurrentUserFailure({required this.errMessage});
+}

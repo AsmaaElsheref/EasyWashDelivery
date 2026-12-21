@@ -1,0 +1,64 @@
+workflows:
+  ios-production:
+    name: iOS Production
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: EasyWash App Store Connect
+    environment:
+      groups:
+        - easywash_ios
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.easywashdelivery.app
+      flutter: 3.47.4
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Prepare Flutter and verify production endpoints
+        script: |
+          set -eu
+          flutter config --no-enable-swift-package-manager
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub --flavor production --dart-define=EXPECTED_FLAVOR=production test/core/constants/endpoints_test.dart
+          echo "Flavor: production"
+      - name: Configure Maps and install CocoaPods
+        script: |
+          #!/bin/bash
+          set -eu
+          [[ "${GOOGLE_MAPS_IOS_API_KEY:-}" =~ ^AIza[A-Za-z0-9_-]+$ ]] || { echo "Missing or malformed iOS Maps key"; exit 1; }
+          printf 'GOOGLE_MAPS_IOS_API_KEY = %s\n' "$GOOGLE_MAPS_IOS_API_KEY" > ios/Flutter/Maps.xcconfig
+          cd ios
+          pod install
+      - name: Apply App Store signing profile
+        script: xcode-project use-profiles
+      - name: Build signed production IPA
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          : "${APP_STORE_APPLE_ID:?Set the numeric Apple ID in easywash_ios}"
+          store=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID" --platform=IOS)
+          beta=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" --platform=IOS)
+          BUILD_NUMBER=$PROJECT_BUILD_NUMBER
+          for latest in "${store:-0}" "${beta:-0}"; do
+            [[ "$latest" =~ ^[0-9]+$ ]] || { echo "Expected an integer build number"; exit 1; }
+            if (( BUILD_NUMBER <= 10#$latest )); then
+              BUILD_NUMBER=$((10#$latest + 1))
+            fi
+          done
+          flutter build ipa --release --flavor production \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist="$HOME/export_options.plist"
+          app=(build/ios/archive/*.xcarchive/Products/Applications/Runner.app)
+          plist="${app[0]}/Info.plist"
+          [[ "$(plutil -extract CFBundleIdentifier raw "$plist")" == com.easywashdelivery.app ]]
+          [[ "$(plutil -extract GoogleMapsAPIKey raw "$plist")" == "$GOOGLE_MAPS_IOS_API_KEY" ]]
+          test -s "$(find build/ios/ipa -name '*.ipa' -print -quit)"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/*.xcarchive/dSYMs/*.dSYM
+      - build/ios/archive/*.xcarchive
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

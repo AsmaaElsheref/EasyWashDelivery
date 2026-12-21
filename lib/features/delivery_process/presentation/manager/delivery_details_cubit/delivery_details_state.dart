@@ -1,0 +1,17 @@
+
+
+import 'package:app/features/delivery_process/data/models/delivery_process_model.dart';
+import 'package:app/features/delivery_process/data/models/order_model.dart';
+import 'package:app/features/delivery_process/data/models/order_with_details_model.dart';
+
+abstract class GetDeliveryProcessWithOrderDetailsByIdState{}
+class GetDeliveryProcessWithOrderDetailsByIdInitial extends GetDeliveryProcessWithOrderDetailsByIdState{}
+class GetDeliveryProcessWithOrderDetailsByIdLoading extends GetDeliveryProcessWithOrderDetailsByIdState{}
+class GetDeliveryProcessWithOrderDetailsByIdSuccess extends  GetDeliveryProcessWithOrderDetailsByIdState{
+  final DeliveryProcessWithOrderDetailsMODEL orderDetailsByDeliveryProcessIdModel ;
+  GetDeliveryProcessWithOrderDetailsByIdSuccess({required this.orderDetailsByDeliveryProcessIdModel});
+}
+class GetDeliveryProcessWithOrderDetailsByIdFailure extends GetDeliveryProcessWithOrderDetailsByIdState{
+  final String errMessage;
+  GetDeliveryProcessWithOrderDetailsByIdFailure({required this.errMessage});
+}

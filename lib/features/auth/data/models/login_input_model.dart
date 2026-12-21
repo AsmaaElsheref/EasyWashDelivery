@@ -1,0 +1,32 @@
+class LoginInputModel {
+  String? code;
+  String? phoneNumber;
+  String? imageUrl;
+  int? longitude;
+  int? latitude;
+
+  LoginInputModel(
+      {this.code,
+        this.phoneNumber,
+        this.imageUrl,
+        this.longitude,
+        this.latitude});
+
+  LoginInputModel.fromJson(Map<String, dynamic> json) {
+    code = json['Code'];
+    phoneNumber = json['PhoneNumber'];
+    imageUrl = json['ImageUrl'];
+    longitude = json['Longitude'];
+    latitude = json['Latitude'];
+  }
+
+  Map<String, dynamic> toJson() {
+    final Map<String, dynamic> data = new Map<String, dynamic>();
+    data['Code'] = this.code;
+    data['PhoneNumber'] = this.phoneNumber;
+    data['ImageUrl'] = this.imageUrl;
+    data['Longitude'] = this.longitude;
+    data['Latitude'] = this.latitude;
+    return data;
+  }
+}
