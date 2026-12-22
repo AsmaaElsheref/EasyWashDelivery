@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/localization/test_catalogs.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -21,6 +23,8 @@ void main() {
       EasyLocalization(
         supportedLocales: const [Locale('ar'), Locale('en')],
         path: 'assets/translation',
+        assetLoader: TestCatalogs(),
+        startLocale: const Locale('en'),
         fallbackLocale: const Locale('ar'),
         child: Builder(
           builder:
@@ -39,7 +43,12 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(TextButton));
+    expect(find.text('Active Orders'), findsOneWidget);
+    final viewAll = find.widgetWithText(TextButton, 'View all');
+    expect(viewAll, findsOneWidget);
+    expect(callbackInvocations, 0);
+    await tester.tap(viewAll);
+    await tester.pump();
 
     expect(callbackInvocations, 1);
   });

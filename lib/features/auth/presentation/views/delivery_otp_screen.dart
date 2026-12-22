@@ -92,23 +92,34 @@ class _DeliveryOtpScreenState extends State<DeliveryOtpScreen> {
   }
 
   Future<void> _resolveLocation() async {
+    if (!_isLocating) setState(() => _isLocating = true);
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!mounted) return;
       if (!serviceEnabled) {
+        Fluttertoast.showToast(msg: 'من فضلك فعّل GPS'.tr());
         _finishLocating();
         return;
       }
       var permission = await Geolocator.checkPermission();
+      if (!mounted) return;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (!mounted) return;
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        Fluttertoast.showToast(
+          msg: permission == LocationPermission.deniedForever
+              ? 'من فضلك فعّل الموقع من الإعدادات'.tr()
+              : 'تم رفض صلاحية الموقع'.tr(),
+        );
         _finishLocating();
         return;
       }
       final position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 15),
       );
       if (!mounted) return;
       setState(() {

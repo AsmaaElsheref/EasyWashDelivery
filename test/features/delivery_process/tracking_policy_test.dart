@@ -164,31 +164,131 @@ void main() {
       });
     }
 
-    test('a failed route does not retain the previous ETA', () async {
+    const route = TrackingRoute(
+      origin: LatLng(30, 31),
+      destination: LatLng(30.02, 31),
+      originTitle: 'Current',
+      destinationTitle: 'Customer',
+    );
+
+    Future<TrackingState> loadRoute(TrackingCubit cubit, TrackingRoute input) {
+      final result = cubit.stream.firstWhere((state) => !state.isLoadingRoute);
+      cubit.setTrackingRoute(input);
+      return result;
+    }
+
+    void expectArrival(TrackingState state, DateTime started, Duration travel) {
+      final arrival = state.estimatedArrivalAt;
+      expect(arrival, isNotNull);
+      expect(arrival!.isBefore(started.add(travel)), isFalse);
+      expect(arrival.isAfter(DateTime.now().add(travel)), isFalse);
+    }
+
+    void expectFallback(TrackingState state, DateTime started) {
+      // With Geolocator's 6378.137 km radius, 0.02 degrees along a meridian
+      // spans 2.2264 km. The 1.3 road factor gives 347 seconds at 30 km/h.
+      expect(state.distanceKm, closeTo(2.2264 * 1.3, 0.001));
+      expect(state.routeDurationSeconds, 347);
+      expectArrival(state, started, const Duration(seconds: 347));
+      expect(state.routeError, isNotEmpty);
+      expect(state.polylines, isEmpty);
+      expect(state.etaText, isEmpty);
+      expect(state.remainingTimeText, isEmpty);
+    }
+
+    test('no road points replace stale ETA with a fallback only', () async {
+      final oldArrival = DateTime(2026, 7, 22, 19, 34);
       final cubit = TrackingCubit(
         initialState: TrackingState(
+          distanceKm: 12,
           routeDurationSeconds: 600,
-          estimatedArrivalAt: DateTime(2026, 7, 22, 19, 34),
+          estimatedArrivalAt: oldArrival,
+          etaText: '19:34',
+          remainingTimeText: '10m',
         ),
         routeLoader:
             (_) async =>
                 PolylineResult(points: const [], errorMessage: 'ZERO_RESULTS'),
       );
-      cubit.setTrackingRoute(
-        const TrackingRoute(
-          origin: LatLng(30, 31),
-          destination: LatLng(30.1, 31.1),
-          originTitle: 'Current',
-          destinationTitle: 'Customer',
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
+      addTearDown(cubit.close);
+      final started = DateTime.now();
+      final state = await loadRoute(cubit, route);
+      expect(state.estimatedArrivalAt, isNot(oldArrival));
+      expect(state.routeError, contains('ZERO_RESULTS'));
+      expectFallback(state, started);
+    });
 
-      expect(cubit.state.polylines, isEmpty);
+    test(
+      'a routing exception still gives an estimate without a road line',
+      () async {
+        final cubit = TrackingCubit(
+          routeLoader: (_) async => throw StateError('offline'),
+        );
+        addTearDown(cubit.close);
+        final started = DateTime.now();
+        final state = await loadRoute(cubit, route);
+        expect(state.routeError, contains('offline'));
+        expectFallback(state, started);
+      },
+    );
+
+    test(
+      'coincident points cannot produce a positive fallback or ETA',
+      () async {
+        final cubit = TrackingCubit(
+          routeLoader: (_) async => PolylineResult(points: const []),
+        );
+        addTearDown(cubit.close);
+        final state = await loadRoute(
+          cubit,
+          const TrackingRoute(
+            origin: LatLng(30, 31),
+            destination: LatLng(30, 31),
+            originTitle: 'Current',
+            destinationTitle: 'Customer',
+          ),
+        );
+        expect(state.routeError, isNotEmpty);
+        expect(state.distanceKm, 0);
+        expect(state.routeDurationSeconds, isNull);
+        expect(state.estimatedArrivalAt, isNull);
+        expect(state.polylines, isEmpty);
+      },
+    );
+
+    test('missing origin never requests a route or invents an ETA', () async {
+      var requests = 0;
+      final cubit = TrackingCubit(
+        routeLoader: (_) async {
+          requests++;
+          return PolylineResult(points: const []);
+        },
+      );
+      addTearDown(cubit.close);
+      await cubit.drawRoute(30.02, 31);
+      expect(requests, 0);
+      expect(cubit.state.distanceKm, 0);
       expect(cubit.state.routeDurationSeconds, isNull);
       expect(cubit.state.estimatedArrivalAt, isNull);
-      await cubit.close();
+      expect(cubit.state.polylines, isEmpty);
     });
+
+    test(
+      'missing and invalid destinations cannot be used for navigation',
+      () async {
+        for (final point in [
+          null,
+          const LatLng(0, 0),
+          LatLng(double.nan, 31),
+        ]) {
+          final cubit = TrackingCubit(
+            initialState: TrackingState(targetLocation: point),
+          );
+          addTearDown(cubit.close);
+          expect(cubit.activeRouteDestination, isNull);
+        }
+      },
+    );
 
     test(
       'route leg values populate distance, remaining time, and ETA',
@@ -198,30 +298,24 @@ void main() {
               (_) async => PolylineResult(
                 points: const [
                   PointLatLng(30, 31),
-                  PointLatLng(30.04, 31.08),
-                  PointLatLng(30.1, 31.1),
+                  PointLatLng(30.01, 31.005),
+                  PointLatLng(30.02, 31),
                 ],
                 distanceValues: const [2500],
                 durationValues: const [18 * 60],
               ),
         );
-        cubit.setTrackingRoute(
-          const TrackingRoute(
-            origin: LatLng(30, 31),
-            destination: LatLng(30.1, 31.1),
-            originTitle: 'Current',
-            destinationTitle: 'Customer',
-          ),
-        );
-        await Future<void>.delayed(Duration.zero);
-
+        final started = DateTime.now();
+        await loadRoute(cubit, route);
+        expect(cubit.state.routeError, isNull);
+        expectArrival(cubit.state, started, const Duration(minutes: 18));
         expect(cubit.state.distanceKm, 2.5);
         expect(cubit.state.routeDurationSeconds, 18 * 60);
         expect(cubit.state.estimatedArrivalAt, isNotNull);
         expect(cubit.state.polylines.single.points, hasLength(3));
         expect(
           cubit.state.polylines.single.points[1],
-          const LatLng(30.04, 31.08),
+          const LatLng(30.01, 31.005),
         );
         await cubit.close();
       },
@@ -238,28 +332,24 @@ void main() {
           return PolylineResult(
             points: const [
               PointLatLng(30, 31),
-              PointLatLng(30.05, 31.07),
-              PointLatLng(30.1, 31.1),
+              PointLatLng(30.01, 31.005),
+              PointLatLng(30.02, 31),
             ],
             totalDistanceValue: 2500,
             totalDurationValue: 18 * 60,
           );
         },
       );
-      cubit.setTrackingRoute(
-        const TrackingRoute(
-          origin: LatLng(30, 31),
-          destination: LatLng(30.1, 31.1),
-          originTitle: 'Current',
-          destinationTitle: 'Customer',
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-      expect(cubit.state.routeError, isNotNull);
-      expect(cubit.state.distanceKm, 0);
+      final started = DateTime.now();
+      final failed = await loadRoute(cubit, route);
+      expectFallback(failed, started);
 
+      final retried = cubit.stream.firstWhere((state) => !state.isLoadingRoute);
+      final retryStarted = DateTime.now();
       cubit.retryActiveRoute();
-      await Future<void>.delayed(Duration.zero);
+      await retried;
+      expectArrival(cubit.state, retryStarted, const Duration(minutes: 18));
+      expect(cubit.state.estimatedArrivalAt, isNot(failed.estimatedArrivalAt));
       expect(attempts, 2);
       expect(cubit.state.routeError, isNull);
       expect(cubit.state.polylines.single.points, hasLength(3));

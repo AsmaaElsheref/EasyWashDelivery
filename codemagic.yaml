@@ -1,58 +1,151 @@
 workflows:
-  ios-production:
-    name: iOS Production
+  ios-validation:
+    name: iOS Build Validation
     instance_type: mac_mini_m2
-    integrations:
-      app_store_connect: EasyWash App Store Connect
-    environment:
+    environment: &preview
       groups:
-        - easywash_ios
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.easywashdelivery.app
+        - easy_wash_delivery_ios_preview
       flutter: 3.47.4
       xcode: latest
       cocoapods: default
     scripts:
-      - name: Prepare Flutter and verify production endpoints
-        script: |
-          set -eu
-          flutter config --no-enable-swift-package-manager
-          flutter pub get --enforce-lockfile
-          flutter test --no-pub --flavor production --dart-define=EXPECTED_FLAVOR=production test/core/constants/endpoints_test.dart
-          echo "Flavor: production"
-      - name: Configure Maps and install CocoaPods
-        script: |
-          #!/bin/bash
-          set -eu
-          [[ "${GOOGLE_MAPS_IOS_API_KEY:-}" =~ ^AIza[A-Za-z0-9_-]+$ ]] || { echo "Missing or malformed iOS Maps key"; exit 1; }
-          printf 'GOOGLE_MAPS_IOS_API_KEY = %s\n' "$GOOGLE_MAPS_IOS_API_KEY" > ios/Flutter/Maps.xcconfig
-          cd ios
-          pod install
-      - name: Apply App Store signing profile
-        script: xcode-project use-profiles
-      - name: Build signed production IPA
+      - &prepare
+        name: Install locked dependencies and configure Maps
         script: |
           #!/bin/bash
           set -euo pipefail
-          : "${APP_STORE_APPLE_ID:?Set the numeric Apple ID in easywash_ios}"
+          [[ "${GOOGLE_MAPS_IOS_API_KEY:-}" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] || { echo "Missing or malformed iOS Maps key"; exit 1; }
+          python3 - <<'PY'
+          import os, pathlib
+          key = os.environ["GOOGLE_MAPS_IOS_API_KEY"]
+          if key in pathlib.Path("android/app/src/main/AndroidManifest.xml").read_text():
+              raise SystemExit("Supply a dedicated iOS key, separate from Android")
+          PY
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          [[ "${sdk%%.*}" -ge 26 ]] || { echo "iOS SDK 26 or later required"; exit 1; }
+          flutter config --no-enable-swift-package-manager
+          flutter pub get --enforce-lockfile
+          printf 'GOOGLE_MAPS_IOS_API_KEY = %s\n' "$GOOGLE_MAPS_IOS_API_KEY" > ios/Flutter/Maps.xcconfig
+      - name: Analyze full Flutter project
+        script: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - name: Run full Flutter test suite with production flavor
+        script: flutter test --no-pub --flavor production --dart-define=EXPECTED_FLAVOR=production
+      - &pods
+        name: Install CocoaPods
+        script: cd ios && pod install
+      - name: Check shared scheme and iOS settings
+        script: |
+          set -eu
+          plutil -lint ios/Runner/Info.plist ios/Runner/PrivacyInfo.xcprivacy
+          xcodebuild -workspace ios/Runner.xcworkspace -list -json | python3 -c 'import json,sys; sys.exit("production" not in json.load(sys.stdin)["workspace"]["schemes"])'
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          scheme = ET.parse("ios/Runner.xcodeproj/xcshareddata/xcschemes/production.xcscheme")
+          for action, mode in [("Launch", "Debug"), ("Profile", "Profile"), ("Archive", "Release")]:
+              if scheme.find(action + "Action").get("buildConfiguration") != mode + "-production":
+                  raise SystemExit("Unexpected production configuration for " + action)
+          PY
+      - name: Compile unsigned production release
+        script: flutter build ios --release --flavor production --no-codesign --target lib/main.dart
+      - &verify
+        name: Verify compiled Runner identity, iPhone support and Maps
+        script: |
+          python3 - <<'PY'
+          import os, pathlib, plistlib
+          paths = list(pathlib.Path("build/ios/archive").glob("*.xcarchive/Products/Applications/Runner.app"))
+          if not paths:
+              paths = [pathlib.Path("build/ios/iphoneos/Runner.app")]
+          app, = paths
+          plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes())
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          expected = {
+              "CFBundleIdentifier": "com.easywashdelivery.app",
+              "CFBundleDisplayName": "غسيل سهل - التوصيل",
+              "MinimumOSVersion": "15.0",
+              "UIDeviceFamily": [1],
+              "GoogleMapsAPIKey": os.environ["GOOGLE_MAPS_IOS_API_KEY"],
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  raise SystemExit("Unexpected " + key)
+          PY
+
+  ios-simulator-preview:
+    name: iOS Simulator Preview
+    instance_type: mac_mini_m2
+    environment: *preview
+    scripts:
+      - *prepare
+      - *pods
+      - name: Build and verify simulator app
+        script: |
+          set -eu
+          flutter build ios --simulator --debug --flavor production --target lib/main.dart
+          test -x build/ios/iphonesimulator/Runner.app/Runner
+          test -s build/ios/iphonesimulator/Runner.app/PrivacyInfo.xcprivacy
+    artifacts:
+      - build/ios/iphonesimulator/Runner.app
+
+  ios-production:
+    name: iOS Production Release
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Easy Wash App
+    environment:
+      groups:
+        - easy_wash_delivery_ios_release
+      ios_signing:
+        certificates:
+          - easy_wash_distribution
+        provisioning_profiles:
+          - easy_wash_delivery_app_store
+      flutter: 3.47.4
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - *prepare
+      - name: Verify production API and environment
+        script: |
+          set -eu
+          flutter test --no-pub --flavor production --dart-define=EXPECTED_FLAVOR=production \
+            test/core/config/app_environment_test.dart test/core/constants/endpoints_test.dart
+          echo "Flavor: production"
+      - *pods
+      - name: Apply App Store signing profile
+        script: xcode-project use-profiles --custom-export-options='{"manageAppVersionAndBuildNumber":false}'
+      - name: Select production build number
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          : "${SHOREBIRD_TOKEN:?Set SHOREBIRD_TOKEN in easy_wash_delivery_ios_release}"
+          [[ "${APP_STORE_APPLE_ID:-}" =~ ^[1-9][0-9]*$ ]] || { echo "Set the numeric Delivery Apple ID in easy_wash_delivery_ios_release"; exit 1; }
+          [[ "$PROJECT_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          # A successful empty response means no previous build. CLI errors must stop the release.
           store=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID" --platform=IOS)
           beta=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" --platform=IOS)
-          BUILD_NUMBER=$PROJECT_BUILD_NUMBER
+          next=$PROJECT_BUILD_NUMBER
           for latest in "${store:-0}" "${beta:-0}"; do
             [[ "$latest" =~ ^[0-9]+$ ]] || { echo "Expected an integer build number"; exit 1; }
-            if (( BUILD_NUMBER <= 10#$latest )); then
-              BUILD_NUMBER=$((10#$latest + 1))
+            if (( next <= 10#$latest )); then
+              next=$((10#$latest + 1))
             fi
           done
-          flutter build ipa --release --flavor production \
-            --build-number="$BUILD_NUMBER" \
+          echo "IOS_BUILD_NUMBER=$next" >> "$CM_ENV"
+      - name: Install Shorebird and create the signed Delivery IPA
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          curl -fsSL https://shorebird.dev/install.sh | bash
+          export PATH="$HOME/.shorebird/bin:$PATH"
+          test -s "$HOME/export_options.plist"
+          shorebird release ios --flavor production --flutter-version=3.47.4 \
+            --target=lib/main.dart --codesign --build-number="$IOS_BUILD_NUMBER" \
             --export-options-plist="$HOME/export_options.plist"
-          app=(build/ios/archive/*.xcarchive/Products/Applications/Runner.app)
-          plist="${app[0]}/Info.plist"
-          [[ "$(plutil -extract CFBundleIdentifier raw "$plist")" == com.easywashdelivery.app ]]
-          [[ "$(plutil -extract GoogleMapsAPIKey raw "$plist")" == "$GOOGLE_MAPS_IOS_API_KEY" ]]
-          test -s "$(find build/ios/ipa -name '*.ipa' -print -quit)"
+          ipa=(build/ios/ipa/*.ipa)
+          [[ ${#ipa[@]} == 1 && -s "${ipa[0]}" ]]
+          archive=(build/ios/archive/*.xcarchive)
+          [[ ${#archive[@]} == 1 && -d "${archive[0]}" ]]
+      - *verify
     artifacts:
       - build/ios/ipa/*.ipa
       - build/ios/archive/*.xcarchive/dSYMs/*.dSYM

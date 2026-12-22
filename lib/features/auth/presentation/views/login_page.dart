@@ -1411,9 +1411,9 @@ class _LoginPageState extends State<LoginPage> {
   Position? _currentPosition;
   @override
   void initState() {
-    getCurrentLocation();
-    // TODO: implement initState
     super.initState();
+    // On iOS the OTP screen requests location when it actually needs it.
+    if (!Platform.isIOS) getCurrentLocation();
   }
 
   @override

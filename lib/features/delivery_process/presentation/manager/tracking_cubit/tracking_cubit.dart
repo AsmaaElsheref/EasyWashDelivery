@@ -11,7 +11,7 @@ import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-import '../../../../../core/constants/constants.dart';
+import '../../../../../core/services/road_directions.dart';
 
 typedef TrackingRouteLoader =
     Future<PolylineResult> Function(TrackingRoute route);
@@ -422,19 +422,12 @@ class TrackingCubit extends Cubit<TrackingState> {
     try {
       final result =
           await (_routeLoader?.call(route) ??
-              PolylinePoints().getRouteBetweenCoordinates(
-                request: PolylineRequest(
-                  origin: PointLatLng(
-                    route.origin.latitude,
-                    route.origin.longitude,
-                  ),
-                  destination: PointLatLng(
-                    route.destination.latitude,
-                    route.destination.longitude,
-                  ),
-                  mode: TravelMode.driving,
+              RoadDirections.load(
+                PointLatLng(route.origin.latitude, route.origin.longitude),
+                PointLatLng(
+                  route.destination.latitude,
+                  route.destination.longitude,
                 ),
-                googleApiKey: Constants.apiKey,
               ));
 
       if (isClosed || requestVersion != _routeRequestVersion) return;
@@ -531,7 +524,10 @@ class TrackingCubit extends Cubit<TrackingState> {
   _TrackingFallbackEstimate _buildFallbackEstimate(TrackingRoute? route) {
     if (route == null) return const _TrackingFallbackEstimate();
 
-    final straightLineMeters = _distanceBetween(route.origin, route.destination);
+    final straightLineMeters = _distanceBetween(
+      route.origin,
+      route.destination,
+    );
     if (straightLineMeters <= 0) return const _TrackingFallbackEstimate();
 
     final roadDistanceKm = (straightLineMeters / 1000) * _roadDistanceFactor;
@@ -670,87 +666,78 @@ class TrackingCubit extends Cubit<TrackingState> {
     );
   }
 
+  int _locationSession = 0;
+  bool _startingLocation = false;
+
   Future<void> startTracking() async {
-    if (_positionStream != null) return;
+    if (isClosed || _startingLocation || _positionStream != null) return;
+    final session = ++_locationSession;
+    _startingLocation = true;
+    bool active() => !isClosed && session == _locationSession;
 
-    final enabled = await Geolocator.isLocationServiceEnabled();
-    if (!enabled) {
+    void unavailable(String message) {
+      if (!active()) return;
+      _positionStream = null;
       emit(
         state.copyWith(
           isTracking: false,
-          locationError: 'Location services are disabled.',
+          currentLocation: null,
+          locationError: message,
         ),
       );
-      return;
     }
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied) {
-      emit(
-        state.copyWith(
-          isTracking: false,
-          locationError: 'Location permission was denied.',
-        ),
-      );
-      return;
-    }
-    if (permission == LocationPermission.deniedForever) {
-      emit(
-        state.copyWith(
-          isTracking: false,
-          locationError: 'Location permission is permanently denied.',
-        ),
-      );
-      return;
-    }
-
-    emit(state.copyWith(isTracking: true, locationError: null));
 
     try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        unavailable('Location services are disabled.');
+        return;
+      }
+      if (!active()) return;
+      var permission = await Geolocator.checkPermission();
+      if (!active()) return;
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (!active()) return;
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        unavailable(
+          permission == LocationPermission.deniedForever
+              ? 'Location permission is permanently denied.'
+              : 'Location permission was denied.',
+        );
+        return;
+      }
+
+      emit(state.copyWith(isTracking: true, locationError: null));
       final initialPosition = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
         timeLimit: const Duration(seconds: 15),
       );
+      if (!active()) return;
       _onPosition(initialPosition);
+      _positionStream = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 10,
+        ),
+      ).listen(
+        (position) {
+          if (active()) _onPosition(position);
+        },
+        cancelOnError: true,
+        onError:
+            (Object error) =>
+                unavailable('Live location updates are unavailable.'),
+        onDone: () => unavailable('Live location updates are unavailable.'),
+      );
     } on TimeoutException {
-      emit(
-        state.copyWith(
-          isTracking: false,
-          locationError: 'Timed out while getting the current location.',
-        ),
-      );
-      return;
-    } catch (error) {
-      emit(
-        state.copyWith(
-          isTracking: false,
-          locationError: 'Current location is not available.',
-        ),
-      );
-      return;
+      unavailable('Timed out while getting the current location.');
+    } on Exception {
+      unavailable('Current location is not available.');
+    } finally {
+      if (active()) _startingLocation = false;
     }
-
-    _positionStream = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
-      ),
-    ).listen(
-      _onPosition,
-      onError: (Object error) {
-        if (!isClosed) {
-          emit(
-            state.copyWith(
-              isTracking: false,
-              locationError: 'Live location updates are unavailable.',
-            ),
-          );
-        }
-      },
-    );
   }
 
   void _onPosition(Position position) {
@@ -765,9 +752,12 @@ class TrackingCubit extends Cubit<TrackingState> {
   }
 
   Future<void> stopTracking() async {
-    await _positionStream?.cancel();
+    _locationSession++;
+    _startingLocation = false;
+    final stream = _positionStream;
     _positionStream = null;
     if (!isClosed) emit(state.copyWith(isTracking: false));
+    await stream?.cancel();
   }
 
   double _polylineDistance(List<LatLng> points) {
@@ -797,6 +787,7 @@ class TrackingCubit extends Cubit<TrackingState> {
 
   @override
   Future<void> close() async {
+    _locationSession++;
     await _positionStream?.cancel();
     return super.close();
   }

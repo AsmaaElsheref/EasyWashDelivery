@@ -275,46 +275,43 @@ void main() {
     },
   );
 
-  test(
-    'home active orders exclude tasks already completed at laundry',
-    () async {
-      assignments = [
-        {
-          'Order': {
-            'Id': 1,
-            'ReceiptAndDeliveryMethods': 3,
-            'TrackingStatus': 2,
-          },
-        },
-        {
-          'Order': {
-            'Id': 2,
-            'ReceiptAndDeliveryMethods': 1,
-            'TrackingStatus': 2,
-          },
-        },
-        {
-          'Order': {
-            'Id': 3,
-            'ReceiptAndDeliveryMethods': 1,
-            'TrackingStatus': 3,
-          },
-        },
-        {
-          'Order': {
-            'Id': 4,
-            'ReceiptAndDeliveryMethods': 3,
-            'TrackingStatus': 0,
-          },
-        },
-      ];
-      final active = await repo.getAllOrderForRepresentative();
-      expect(
-        active
-            .getOrElse(() => throw StateError('Failed'))
-            .map((item) => item.id),
-        [2, 3, 4],
-      );
-    },
-  );
+  test('home requests New orders and only offers eligible pickups', () async {
+    Map<String, dynamic> candidate(
+      int id,
+      int? method,
+      int? stage, {
+      bool cancelled = false,
+    }) => {
+      'Order': {
+        'Id': id,
+        'ReceiptAndDeliveryMethods': method,
+        'TrackingStatus': stage,
+        'IsCancelled': cancelled,
+      },
+    };
+
+    // The backend controls which orders are released to representatives.
+    // Include stale rows to exercise the client's additional eligibility checks.
+    assignments = [
+      candidate(1, 3, 2), // Customer collection task already ended at laundry.
+      candidate(2, 1, 2), // Existing assignment waiting at laundry.
+      candidate(3, 1, 3), // Ready for return by the assigned representative.
+      candidate(4, 3, 0), // Representative collects, customer picks up later.
+      candidate(5, 1, 0), // Representative handles both legs.
+      candidate(6, 2, 0), // Customer drops off at laundry.
+      candidate(7, 4, 0), // Customer handles both legs.
+      candidate(8, 1, 0, cancelled: true),
+      candidate(9, null, 0),
+      candidate(10, 1, null),
+      candidate(11, 1, 1), // Already collected from customer.
+    ];
+
+    final active = await repo.getAllOrderForRepresentative();
+    expect(requests.single.path, EndPoints.getOrdersForRepresentative);
+    expect(requests.single.queryParameters['filter'], 'New');
+    expect(
+      active.getOrElse(() => throw StateError('Failed')).map((item) => item.id),
+      [4, 5],
+    );
+  });
 }
