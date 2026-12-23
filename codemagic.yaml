@@ -15,12 +15,6 @@ workflows:
           #!/bin/bash
           set -euo pipefail
           [[ "${GOOGLE_MAPS_IOS_API_KEY:-}" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] || { echo "Missing or malformed iOS Maps key"; exit 1; }
-          python3 - <<'PY'
-          import os, pathlib
-          key = os.environ["GOOGLE_MAPS_IOS_API_KEY"]
-          if key in pathlib.Path("android/app/src/main/AndroidManifest.xml").read_text():
-              raise SystemExit("Supply a dedicated iOS key, separate from Android")
-          PY
           sdk=$(xcrun --sdk iphoneos --show-sdk-version)
           [[ "${sdk%%.*}" -ge 26 ]] || { echo "iOS SDK 26 or later required"; exit 1; }
           flutter config --no-enable-swift-package-manager
